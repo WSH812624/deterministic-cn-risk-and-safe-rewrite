@@ -1,0 +1,16 @@
+{
+  "meta": {
+    "version": "finance-v1",
+    "domain": "financial_compliance"
+  },
+  "terms": [
+    {"term": "保本保息", "level": "level_1_critical", "match": "substring"},
+    {"term": "稳赚不赔", "level": "level_1_critical", "match": "substring"},
+    {"term": "内幕消息", "level": "level_1_critical", "match": "substring"},
+    {"term": "保证收益", "level": "level_1_critical", "match": "substring"},
+    {"term": "高收益", "level": "level_2_caution", "match": "substring"}
+  ],
+  "context_rules": {
+    "rules": []
+  }
+}
