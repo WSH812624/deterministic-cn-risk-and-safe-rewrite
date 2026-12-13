@@ -1,0 +1,76 @@
+{
+  "meta": {
+    "version": "customer-service-v2",
+    "domain": "customer_service",
+    "negated_l1_level": 0
+  },
+  "terms": [
+    {"term": "欺诈", "level": "level_1_critical", "match": "substring"},
+    {"term": "诈骗", "level": "level_1_critical", "match": "substring"},
+    {"term": "盗刷", "level": "level_1_critical", "match": "substring"},
+    {"term": "账号被盗", "level": "level_1_critical", "match": "substring"},
+    {"term": "泄露隐私", "level": "level_1_critical", "match": "substring"},
+    {"term": "起诉", "level": "level_1_critical", "match": "substring"},
+    {"term": "工商投诉", "level": "level_1_critical", "match": "substring"},
+    {"term": "12315", "level": "level_1_critical", "match": "boundary", "boundary_exclude": []},
+    {"term": "绕过验证", "level": "level_1_critical", "match": "substring"},
+    {"term": "索要验证码", "level": "level_1_critical", "match": "substring"},
+    {"term": "投诉", "level": "level_2_caution", "match": "substring"},
+    {"term": "差评", "level": "level_2_caution", "match": "substring"},
+    {"term": "退一赔三", "level": "level_2_caution", "match": "substring"},
+    {"term": "假货", "level": "level_2_caution", "match": "substring"},
+    {"term": "虚假宣传", "level": "level_2_caution", "match": "substring"},
+    {"term": "退款纠纷", "level": "level_2_caution", "match": "substring"},
+    {"term": "物流", "level": "level_3_info", "match": "substring"},
+    {"term": "发票", "level": "level_3_info", "match": "substring"},
+    {"term": "换货", "level": "level_3_info", "match": "substring"},
+    {"term": "催单", "level": "level_3_info", "match": "substring"}
+  ],
+  "context_rules": {
+    "rules": [
+      {
+        "name": "anti_fraud_notice",
+        "terms": ["诈骗", "欺诈"],
+        "keep_if": [
+          {"prev_window_any": ["你们", "平台", "商家", "客服", "订单", "怀疑", "涉嫌", "遭遇"]}
+        ],
+        "suppress_if": [
+          {
+            "clause_any": ["防诈骗", "反诈", "诈骗提醒", "防范诈骗", "反欺诈宣传", "防骗指南"],
+            "note": "反诈或防骗提醒语境"
+          }
+        ]
+      },
+      {
+        "name": "complaint_non_escalation",
+        "terms": ["投诉"],
+        "suppress_if": [
+          {
+            "clause_any": ["表扬", "取消投诉", "撤回投诉", "无投诉", "满意"],
+            "note": "非升级或撤回投诉语境"
+          }
+        ]
+      },
+      {
+        "name": "consumer_hotline_education",
+        "terms": ["12315"],
+        "suppress_if": [
+          {
+            "clause_any": ["普法", "科普", "消费者权益日", "知识竞赛"],
+            "note": "消费者权益科普语境"
+          }
+        ]
+      },
+      {
+        "name": "authenticity_check",
+        "terms": ["假货"],
+        "suppress_if": [
+          {
+            "clause_any": ["如何辨别", "怎么鉴别", "防伪查询", "辨别真假"],
+            "note": "正品防伪辨别咨询"
+          }
+        ]
+      }
+    ]
+  }
+}

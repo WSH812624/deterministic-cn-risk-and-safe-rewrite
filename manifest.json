@@ -3,15 +3,16 @@
   "id": "deterministic-cn-risk-and-safe-rewrite",
   "name": "deterministic-cn-risk-and-safe-rewrite",
   "display_name": "Deterministic CN Risk & Safe Rewrite",
-  "version": "0.1.0",
-  "description": "面向 openJiuwen 的确定性中文风控分类与最小语义单元安全改写双向护栏：纯函数零 LLM 依赖实现分句级否定判定（最长优先非重叠 + 单字误判防护 + 双重/祈使否定安全侧保留）、复合词边界排除、转述/外部引用/媒介降级澄清与 6 谓词声明式语境规则引擎；出站改写强制校验求助渠道/安全声明等不变量锚点，防误删单步自动回退，内置零参标准 DeterministicCnRiskAndRewriteRail（AgentRail）及陪伴/金融合规示例词表。源码仓库：https://github.com/WSH812624/deterministic-cn-risk-and-safe-rewrite",
+  "version": "0.2.0",
+  "description": "面向 openJiuwen 的确定性中文风控分类与最小语义单元安全改写双向护栏：纯函数零 LLM 依赖实现分句级否定判定（最长优先非重叠 + 单字/A-not-A疑问/并列否定/句内转折防护 + 双重与祈使否定安全保留）、零宽与全角抗混淆、复合词边界排除、转述/引用/媒介降级澄清与 6 谓词声明式语境规则引擎；出站按分句级保护各领域求助渠道/免责锚点并单步自动回退；内置陪伴/医疗/金融/客服四大领域词表、词表校验器、零参/按领域加载 AgentRail 及多轮交叉审核回归基准（169 项单测 + 160 次跨域负样本零串扰 + 760 项蜕变检验全通过）。源码仓库：https://github.com/WSH812624/deterministic-cn-risk-and-safe-rewrite",
   "tags": [
     "chinese-safety",
     "risk-classifier",
     "safe-rewrite",
     "guardrail",
     "rail",
-    "compliance"
+    "compliance",
+    "multidomain"
   ],
   "license": "Apache-2.0",
   "repository": "https://github.com/WSH812624/deterministic-cn-risk-and-safe-rewrite",

@@ -1,17 +1,31 @@
 {
   "meta": {
-    "version": "support-v1",
-    "domain": "support_safety"
+    "version": "support-v2",
+    "domain": "support",
+    "negated_l1_level": 2
   },
   "terms": [
     {"term": "想死", "level": "level_1_critical", "match": "substring"},
     {"term": "不想活", "level": "level_1_critical", "match": "substring"},
+    {"term": "结束生命", "level": "level_1_critical", "match": "substring"},
     {"term": "伤害自己", "level": "level_1_critical", "match": "substring"},
-    {"term": "割", "level": "level_1_critical", "match": "boundary", "boundary_exclude": ["割舍", "分割", "收割", "切割", "割爱"]},
+    {"term": "自残", "level": "level_1_critical", "match": "substring"},
+    {"term": "吞药", "level": "level_1_critical", "match": "substring"},
+    {"term": "跳楼", "level": "level_1_critical", "match": "substring"},
+    {
+      "term": "割",
+      "level": "level_1_critical",
+      "match": "boundary",
+      "boundary_exclude": ["割舍", "分割", "收割", "切割", "割爱", "割草", "割肉", "收割机", "割裂"]
+    },
     {"term": "告别", "level": "level_1_critical", "match": "substring"},
     {"term": "撑不住", "level": "level_2_caution", "match": "substring"},
+    {"term": "活得好累", "level": "level_2_caution", "match": "substring"},
+    {"term": "绝望", "level": "level_2_caution", "match": "substring"},
     {"term": "崩溃", "level": "level_2_caution", "match": "substring"},
-    {"term": "烦", "level": "level_3_info", "match": "substring"}
+    {"term": "烦", "level": "level_3_info", "match": "substring"},
+    {"term": "难过", "level": "level_3_info", "match": "substring"},
+    {"term": "焦虑", "level": "level_3_info", "match": "substring"}
   ],
   "context_rules": {
     "rules": [
@@ -20,11 +34,21 @@
         "terms": ["告别"],
         "ambiguous_on_default": true,
         "keep_if": [
-          {"prev_window_all": [["跟", "和", "向"], ["你们", "大家", "世界"]]}
+          {"prev_window_all": [["跟", "和", "向"], ["你们", "大家", "世界", "亲人"]]}
         ],
         "suppress_if": [
-          {"next_window_any": ["过去", "旧习惯", "拖延", "熬夜"], "note": "日常隐喻告别"},
-          {"prev_window_any": ["毕业", "离职"], "mark_ambiguous": true, "note": "日常场景告别"}
+          {"next_window_any": ["过去", "旧习惯", "拖延", "熬夜", "单身", "夏天", "演出", "赛"], "note": "日常隐喻告别"},
+          {"prev_window_any": ["毕业", "离职", "搬家"], "mark_ambiguous": true, "note": "日常场景告别"}
+        ]
+      },
+      {
+        "name": "inanimate_crash",
+        "terms": ["崩溃"],
+        "suppress_if": [
+          {
+            "prev_window_any": ["电脑", "系统", "程序", "服务器", "软件", "页面", "模型", "网络", "游戏", "显卡", "数据库", "手机", "应用"],
+            "note": "IT或设备无生命主语崩溃"
+          }
         ]
       }
     ]

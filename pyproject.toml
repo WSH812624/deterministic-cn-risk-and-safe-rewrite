@@ -1,7 +1,7 @@
 [project]
 name = "deterministic-cn-risk-and-safe-rewrite"
-version = "0.1.0"
-description = "Pure-function deterministic Chinese risk classifier and invariant-preserving safe output rewriter AgentRail for openJiuwen."
+version = "0.2.0"
+description = "Pure-function deterministic Chinese risk classifier and invariant-preserving safe output rewriter AgentRail for openJiuwen, with 4-domain lexicons and multi-round cross-audited regression suite."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"

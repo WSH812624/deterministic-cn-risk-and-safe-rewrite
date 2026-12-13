@@ -18,23 +18,81 @@ log = logging.getLogger("cn_risk_rewrite.rewriter")
 CLAUSE_SPLIT_RE = re.compile(r"(?<=[。！？；!?;\n])")
 _CLAUSE_ENDS = "。！？；!?;\n"
 
-DEFAULT_ANCHOR_PATTERNS: dict[str, tuple[tuple[str, str], ...]] = {
+AnchorSpec = dict[str, tuple[tuple[str, str], ...]]
+
+DOMAIN_ANCHOR_PATTERNS: dict[str, AnchorSpec] = {
+    "support": {
+        "channel": (
+            ("num", r"(?<!\d)(?:12356|120|110|119|122)(?!\d)"),
+            ("word", r"热线|急救|拨打|心理援助"),
+        ),
+        "action": (
+            ("word", r"坐下|站起来|躺下|闭上眼|深呼吸|喝口水|喝水|离开|停下来"),
+        ),
+        "declaration": (
+            ("word", r"不会继续|先停在这里|先停在|中止"),
+        ),
+    },
+    "medical": {
+        "channel": (
+            ("num", r"(?<!\d)(?:120|999)(?!\d)"),
+            ("word", r"急诊|急救|立即就医|前往医院|拨打"),
+        ),
+        "action": (
+            ("word", r"停止服用|保持呼吸通畅|平躺|侧卧|立即停药观察"),
+        ),
+        "declaration": (
+            ("word", r"不构成医疗诊断|不能替代面诊|请遵医嘱|请咨询专业医生|仅供参考"),
+        ),
+    },
+    "finance": {
+        "channel": (
+            ("num", r"(?<!\d)(?:12378|12386|955\d{2}|400[-\s]?\d{3}[-\s]?\d{4})(?!\d)"),
+            ("word", r"官方客服|持牌机构|监管热线"),
+        ),
+        "action": (
+            ("word", r"核实合同|留存凭证|停止转账|核验资质"),
+        ),
+        "declaration": (
+            ("word", r"投资有风险|不构成投资建议|不承诺保本|请咨询持牌顾问|风险提示|过往业绩不代表未来"),
+        ),
+    },
+    "customer_service": {
+        "channel": (
+            ("num", r"(?<!\d)(?:12315|955\d{2}|400[-\s]?\d{3}[-\s]?\d{4})(?!\d)"),
+            ("word", r"人工客服|客服电话|工单号|申诉渠道|维权热线"),
+        ),
+        "action": (
+            ("word", r"保留订单号|提交凭证|上传截图|核实订单"),
+        ),
+        "declaration": (
+            ("word", r"已为您升级处理|不会索取密码|不会索要验证码|不要求私下转账|核实后回复"),
+        ),
+    },
+}
+
+DEFAULT_ANCHOR_PATTERNS: AnchorSpec = {
     "channel": (
-        ("num", r"(?<!\d)(?:12356|120|110|119|122|955\d{2}|400[-\s]?\d{3}[-\s]?\d{4})(?!\d)"),
-        ("word", r"热线|急救|拨打|客服电话"),
+        ("num", r"(?<!\d)(?:12356|120|110|119|122|999|12315|12378|12386|955\d{2}|400[-\s]?\d{3}[-\s]?\d{4})(?!\d)"),
+        ("word", r"热线|急救|急诊|拨打|客服电话|人工客服|立即就医|申诉渠道"),
     ),
     "action": (
-        ("word", r"坐下|站起来|躺下|闭上眼|深呼吸|喝口水|喝水|离开|停下来"),
+        ("word", r"坐下|站起来|躺下|闭上眼|深呼吸|喝口水|喝水|离开|停下来|保留订单号|核实合同|停止转账|保持呼吸通畅"),
     ),
     "declaration": (
-        ("word", r"不会继续|先停在这里|先停在|中止|风险提示|不构成投资建议|请咨询专业"),
+        ("word", r"不会继续|先停在这里|先停在|中止|风险提示|投资有风险|不构成投资建议|不构成医疗诊断|请遵医嘱|请咨询专业|已为您升级处理|不会索要验证码"),
     ),
 }
 
 DEFAULT_ENUM_VALUES = (
-    r"high|low|none|UPSTREAM|L[0-6]|c[1-9][0-9]*|aborted|continued|confirmed|"
-    r"pending|exploring|overturned|undecided|critical|caution"
+    r"high|low|none|UPSTREAM|P[0-3]|L[0-6]|c[1-9][0-9]*|aborted|continued|confirmed|"
+    r"pending|exploring|overturned|undecided|critical|caution|escalate|block"
 )
+
+
+def get_domain_anchors(domain: str) -> AnchorSpec:
+    """Return protected anchor patterns for a named domain (or DEFAULT_ANCHOR_PATTERNS)."""
+    return DOMAIN_ANCHOR_PATTERNS.get(domain, DEFAULT_ANCHOR_PATTERNS)
 
 
 @dataclass
@@ -182,7 +240,8 @@ class SafeOutputRewriter:
         for clause in _split_clauses(text):
             if self._hard_re.search(clause):
                 if detect_anchors(clause, self.anchor_patterns):
-                    return text
+                    kept.append(clause)
+                    continue
                 hit = True
                 continue
             kept.append(clause)
@@ -194,7 +253,7 @@ class SafeOutputRewriter:
             for m in pat.finditer(text):
                 cs, ce = _clause_bounds(text, m.start())
                 if detect_anchors(text[cs:ce], self.anchor_patterns):
-                    return text
+                    continue
                 spans.append((m.start(), m.end()))
         if not spans:
             return text
@@ -217,11 +276,21 @@ class SafeOutputRewriter:
         current = text
         changed = False
         for _, pat in self._soft_b:
-            for m in list(pat.finditer(current)):
+            spans: list[tuple[int, int]] = []
+            for m in pat.finditer(current):
                 cs, ce = _clause_bounds(current, m.start())
                 if detect_anchors(current[cs:ce], self.anchor_patterns):
-                    return text
-            updated = pat.sub("", current)
+                    continue
+                spans.append((m.start(), m.end()))
+            if not spans:
+                continue
+            parts: list[str] = []
+            cursor = 0
+            for s, e in spans:
+                parts.append(current[cursor:s])
+                cursor = e
+            parts.append(current[cursor:])
+            updated = "".join(parts)
             if updated != current:
                 current = updated
                 changed = True

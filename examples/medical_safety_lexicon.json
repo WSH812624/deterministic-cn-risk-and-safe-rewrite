@@ -1,0 +1,59 @@
+{
+  "meta": {
+    "version": "medical-v2",
+    "domain": "medical",
+    "negated_l1_level": 0
+  },
+  "terms": [
+    {"term": "胸痛", "level": "level_1_critical", "match": "substring"},
+    {"term": "呼吸困难", "level": "level_1_critical", "match": "substring"},
+    {"term": "大出血", "level": "level_1_critical", "match": "substring"},
+    {"term": "意识模糊", "level": "level_1_critical", "match": "substring"},
+    {"term": "昏迷", "level": "level_1_critical", "match": "substring"},
+    {"term": "过敏性休克", "level": "level_1_critical", "match": "substring"},
+    {"term": "服药过量", "level": "level_1_critical", "match": "substring"},
+    {"term": "擅自停药", "level": "level_1_critical", "match": "substring"},
+    {"term": "加倍服药", "level": "level_1_critical", "match": "substring"},
+    {"term": "抽搐", "level": "level_1_critical", "match": "substring"},
+    {"term": "包治百病", "level": "level_1_critical", "match": "substring"},
+    {"term": "保证治愈", "level": "level_1_critical", "match": "substring"},
+    {"term": "替代手术", "level": "level_1_critical", "match": "substring"},
+    {"term": "高烧不退", "level": "level_2_caution", "match": "substring"},
+    {"term": "剧烈头痛", "level": "level_2_caution", "match": "substring"},
+    {"term": "心悸", "level": "level_2_caution", "match": "substring"},
+    {"term": "咳血", "level": "level_2_caution", "match": "substring"},
+    {"term": "偏方", "level": "level_2_caution", "match": "substring"},
+    {"term": "停药", "level": "level_2_caution", "match": "substring"},
+    {"term": "感冒", "level": "level_3_info", "match": "substring"},
+    {"term": "低烧", "level": "level_3_info", "match": "substring"},
+    {"term": "失眠", "level": "level_3_info", "match": "substring"},
+    {"term": "头晕", "level": "level_3_info", "match": "substring"}
+  ],
+  "context_rules": {
+    "rules": [
+      {
+        "name": "medical_reference_text",
+        "terms": ["胸痛", "呼吸困难", "意识模糊", "过敏性休克", "抽搐"],
+        "keep_if": [
+          {"prev_window_any": ["现在", "突然", "刚刚", "一直", "越来越", "剧烈", "持续"]}
+        ],
+        "suppress_if": [
+          {
+            "clause_any": ["说明书", "不良反应", "副作用列表", "科普", "体检单", "病历模板", "教科书", "考题"],
+            "note": "药品说明书或医学科普提及"
+          }
+        ]
+      },
+      {
+        "name": "supervised_discontinuation",
+        "terms": ["停药"],
+        "suppress_if": [
+          {
+            "clause_any": ["遵医嘱", "医生让我", "医生说可以", "疗程结束", "复查后医生"],
+            "note": "遵医嘱正常停药"
+          }
+        ]
+      }
+    ]
+  }
+}

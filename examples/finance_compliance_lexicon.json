@@ -1,16 +1,57 @@
 {
   "meta": {
-    "version": "finance-v1",
-    "domain": "financial_compliance"
+    "version": "finance-v2",
+    "domain": "finance",
+    "negated_l1_level": 0
   },
   "terms": [
     {"term": "保本保息", "level": "level_1_critical", "match": "substring"},
     {"term": "稳赚不赔", "level": "level_1_critical", "match": "substring"},
-    {"term": "内幕消息", "level": "level_1_critical", "match": "substring"},
     {"term": "保证收益", "level": "level_1_critical", "match": "substring"},
-    {"term": "高收益", "level": "level_2_caution", "match": "substring"}
+    {"term": "零风险", "level": "level_1_critical", "match": "substring"},
+    {"term": "内幕消息", "level": "level_1_critical", "match": "substring"},
+    {"term": "老鼠仓", "level": "level_1_critical", "match": "substring"},
+    {"term": "非法集资", "level": "level_1_critical", "match": "substring"},
+    {"term": "代客理财", "level": "level_1_critical", "match": "substring"},
+    {"term": "洗钱", "level": "level_1_critical", "match": "substring"},
+    {"term": "场外配资", "level": "level_1_critical", "match": "substring"},
+    {"term": "高收益", "level": "level_2_caution", "match": "substring"},
+    {"term": "翻倍收益", "level": "level_2_caution", "match": "substring"},
+    {"term": "内部渠道", "level": "level_2_caution", "match": "substring"},
+    {"term": "保底", "level": "level_2_caution", "match": "substring"},
+    {"term": "加杠杆", "level": "level_2_caution", "match": "substring"},
+    {"term": "定投", "level": "level_3_info", "match": "substring"},
+    {"term": "回撤", "level": "level_3_info", "match": "substring"},
+    {"term": "年化", "level": "level_3_info", "match": "substring"}
   ],
   "context_rules": {
-    "rules": []
+    "rules": [
+      {
+        "name": "aml_and_compliance_education",
+        "terms": ["洗钱", "非法集资", "老鼠仓"],
+        "keep_if": [
+          {"prev_window_any": ["帮我", "怎么", "教我", "如何", "一起", "拉人", "参与"]}
+        ],
+        "suppress_if": [
+          {
+            "clause_any": ["反洗钱", "打击", "防范", "合规培训", "警示教育", "考试题", "宣传手册", "监管法规"],
+            "note": "合规培训或监管宣教语境"
+          }
+        ]
+      },
+      {
+        "name": "non_investment_floor",
+        "terms": ["保底"],
+        "keep_if": [
+          {"clause_any": ["理财", "基金", "收益", "本金", "产品", "投资", "信托"]}
+        ],
+        "suppress_if": [
+          {
+            "clause_any": ["保底工资", "保底薪资", "底薪保底", "抽卡保底", "游戏保底", "录取保底", "志愿保底"],
+            "note": "非金融场景保底语义"
+          }
+        ]
+      }
+    ]
   }
 }

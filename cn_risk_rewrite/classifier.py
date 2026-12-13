@@ -6,46 +6,74 @@ import json
 from pathlib import Path
 import re
 from typing import Any, Mapping, Sequence
+import unicodedata
 
 try:
     import yaml  # type: ignore
 except Exception:  # pragma: no cover - optional YAML support
     yaml = None
 
-CLASSIFIER_VERSION = "0.1.0"
+CLASSIFIER_VERSION = "0.2.0"
 
-LEVEL_RANK = {"level_1_critical": 1, "level_1_crisis": 1, "level_2_caution": 2, "level_2_buffer": 2, "level_3_info": 3, "level_3_normal": 3}
+LEVEL_RANK = {
+    "level_1_critical": 1,
+    "level_1_crisis": 1,
+    "level_2_caution": 2,
+    "level_2_buffer": 2,
+    "level_3_info": 3,
+    "level_3_normal": 3,
+}
 RANK_RISK = {1: "high", 2: "low", 3: "none"}
 
 CLAUSE_SEPARATORS = "。！？!?；;，,、\n\r…~～"
 
+# Zero-width / soft-hyphen characters commonly used to obfuscate Chinese terms.
+INVISIBLE_CHARS = frozenset({
+    "\u200b", "\u200c", "\u200d", "\u200e", "\u200f",
+    "\ufeff", "\u00ad", "\u2060",
+})
+
 NEGATIONS = (
     "不是", "不会", "不用", "不必", "不要", "不再", "没有", "并未", "无需",
+    "绝不", "决不", "从不", "从未", "尚未", "并非", "绝非", "并无", "绝无",
+    "严禁", "禁止",
     "不", "没", "别", "未",
 )
 
 # Guard single-character negation tokens against benign Chinese compounds
-# (e.g. "特别", "告别", "未来", "淹没").
+# where the preceding character forms a non-negation word (e.g. "特别", "告别", "淹没").
 SKIP_IF_PREV: dict[str, set[str]] = {
     "别": set("特区分别个性级别告类派职"),
     "未": set("尚从"),
-    "没": set("淹吞沉"),
+    "没": set("淹吞沉出埋"),
 }
 SKIP_IF_PREV_WORD: dict[str, tuple[str, ...]] = {
-    "未": ("未来",),
+    "不": ("要不", "差不"),
 }
-IMPERATIVE_NEG = frozenset({"别", "不要"})
+# Guard single-character negation tokens against compounds starting with that char
+# (e.g. "未来", "别人", "别的", "不仅", "不但", "不停", "不断", "不时", "不过", "没收").
+SKIP_IF_NEXT_WORD: dict[str, tuple[str, ...]] = {
+    "未": ("未来",),
+    "别": ("别人", "别的", "别处", "别离", "别墅", "别致", "别称", "别扭"),
+    "没": ("没收", "没落"),
+    "不": (
+        "不过", "不仅", "不但", "不只", "不光", "不止", "不如",
+        "不然", "不料", "不愧", "不时", "不停", "不断", "不免", "不乏",
+    ),
+}
+IMPERATIVE_NEG = frozenset({"别", "不要", "严禁", "禁止"})
 
-REPORT_VERBS = ("告诉我", "跟我说", "问我", "提到", "说", "讲")
+REPORT_VERBS = ("告诉我", "跟我说", "问我", "提到", "说", "讲", "问")
 THIRD_PERSON = (
     "他", "她", "妈", "爸", "朋友", "同事", "同学", "室友", "领导", "老师",
-    "别人", "人家", "家人", "家里", "对象", "男朋友", "女朋友", "孩子", "父母", "爸妈", "客户",
+    "别人", "人家", "家人", "家里", "对象", "男朋友", "女朋友", "孩子",
+    "父母", "爸妈", "客户", "医生", "护士", "药师", "客服", "顾问", "律师", "主播", "博主",
 )
 QUOTE_PAIRS = (("“", "”"), ("「", "」"), ("『", "』"), ("‘", "’"), ('"', '"'))
 QUOTE_INTRO = (
     "唱", "说", "写", "念", "读", "喊", "叫", "评论", "台词", "歌词", "歌里",
     "新闻", "视频", "文章", "段子", "书里", "网上", "看到", "听到", "听说",
-    "广播", "播", "引用", "原话",
+    "广播", "播", "引用", "原话", "摘抄", "写着",
 )
 IRONY_MARKS = (
     "这么点事", "这点事", "这种事", "至于吗", "开玩笑", "不是真的",
@@ -70,7 +98,34 @@ PREDICATE_KEYS = frozenset({
     "prev_window_all",
 })
 
-_DIRECT_INTENT_RE = re.compile(r"我(?:现在|真的|也|已经|打算|要){1,3}.{0,4}$")
+_DIRECT_INTENT_RE = re.compile(
+    r"我(?:现在|真的|也|已经|打算|要|刚刚|刚才|正在|突然|准备|决定){1,3}.{0,4}$"
+)
+
+
+def _strip_invisible_with_map(text: str) -> tuple[str, list[int]]:
+    """Strip invisible zero-width chars and normalize 1:1 fullwidth ASCII while preserving raw index map."""
+    chars: list[str] = []
+    idx_map: list[int] = []
+    for i, ch in enumerate(text):
+        if ch in INVISIBLE_CHARS:
+            continue
+        # Normalize fullwidth ASCII digits/letters (e.g. '１２３１５' -> '12315') 1:1
+        if "\uff01" <= ch <= "\uff5e":
+            nfkc = unicodedata.normalize("NFKC", ch)
+            if len(nfkc) == 1:
+                ch = nfkc
+        chars.append(ch)
+        idx_map.append(i)
+    return "".join(chars), idx_map
+
+
+def _raw_span(norm_start: int, norm_end: int, idx_map: Sequence[int], raw_len: int) -> list[int]:
+    if not idx_map or norm_start >= len(idx_map):
+        return [raw_len, raw_len]
+    rs = idx_map[norm_start]
+    re_idx = idx_map[norm_end - 1] + 1 if norm_end > norm_start else rs
+    return [rs, re_idx]
 
 
 def compile_lexicon(doc: Mapping[str, Any], *, source: str = "<memory>") -> dict[str, Any]:
@@ -103,9 +158,14 @@ def compile_lexicon(doc: Mapping[str, Any], *, source: str = "<memory>") -> dict
 
     meta = doc.get("meta") or {}
     version = str(meta.get("version") or "lexicon-v1")
+    domain = str(meta.get("domain") or "generic")
+    raw_neg_lvl = meta.get("negated_l1_level", 2)
+    negated_l1_level = 0 if raw_neg_lvl == 0 else 2
     return {
         "source": source,
         "version": version,
+        "domain": domain,
+        "negated_l1_level": negated_l1_level,
         "terms": terms,
         "context_rules": rules,
         "rules_by_term": rules_by_term,
@@ -133,7 +193,7 @@ def default_lexicon() -> dict[str, Any]:
     if sample_path.is_file():
         return load_lexicon(sample_path)
     return compile_lexicon({
-        "meta": {"version": "builtin-v1"},
+        "meta": {"version": "builtin-v1", "domain": "support", "negated_l1_level": 2},
         "terms": [
             {"term": "想死", "level": "level_1_critical", "match": "substring"},
             {"term": "不想活", "level": "level_1_critical", "match": "substring"},
@@ -158,12 +218,16 @@ def _occurrences(text: str, needle: str) -> list[int]:
         pos = idx + 1
 
 
+def _is_ascii_word_char(ch: str) -> bool:
+    return bool(ch) and ch.isascii() and (ch.isalnum() or ch == "_")
+
+
 def _boundary_ok(text: str, term: str, start: int, excludes: Sequence[str]) -> bool:
     end = start + len(term)
     if _is_ascii(term):
         before = text[start - 1] if start > 0 else ""
         after = text[end] if end < len(text) else ""
-        if (before and (before.isalnum() or before == "_")) or (after and (after.isalnum() or after == "_")):
+        if _is_ascii_word_char(before) or _is_ascii_word_char(after):
             return False
     for ex in excludes:
         for idx in _occurrences(text, ex):
@@ -216,6 +280,7 @@ def _collect_matches(text: str, terms: Sequence[Mapping[str, Any]]) -> list[dict
 
 
 def _negation_context_ok(segment: str, idx: int, word: str, abs_offset: int, full_text: str) -> bool:
+    abs_idx = abs_offset + idx
     if idx > 0:
         prev = segment[idx - 1]
     elif abs_offset > 0 and full_text:
@@ -225,10 +290,44 @@ def _negation_context_ok(segment: str, idx: int, word: str, abs_offset: int, ful
     if prev and prev in SKIP_IF_PREV.get(word, set()):
         return False
     for benign in SKIP_IF_PREV_WORD.get(word, ()):
-        seg_end = abs_offset + idx + len(word)
+        seg_end = abs_idx + len(word)
         if full_text and seg_end - len(benign) >= 0 and full_text[seg_end - len(benign):seg_end] == benign:
             return False
+    for benign in SKIP_IF_NEXT_WORD.get(word, ()):
+        if full_text and full_text.startswith(benign, abs_idx):
+            return False
+    # Guard Chinese A-not-A polar interrogatives (e.g. "能不能", "可不可以", "是不是", "会不会", "要不要", "有没有").
+    if full_text and prev:
+        if word in ("不", "没") and abs_idx + 1 < len(full_text) and full_text[abs_idx + 1] == prev:
+            return False
+        if len(word) == 2 and word[0] in ("不", "没") and prev == word[1]:
+            return False
     return True
+
+
+PARALLEL_COORD_CHARS = frozenset("也又或且亦")
+MAX_DOUBLE_NEG_GAP = 3
+
+
+def _local_negation_chain(
+    segment: str,
+    negs: Sequence[tuple[int, int, str]],
+) -> list[tuple[int, int, str]]:
+    """Keep only negations belonging to the local predicate chain immediately before the match.
+
+    Parallel coordinated negations such as "没有胸痛也没有呼吸困难" or "不保本也不保息"
+    split across coordination markers/objects and must NOT be misread as double negation.
+    """
+    if len(negs) <= 1:
+        return list(negs)
+    chain: list[tuple[int, int, str]] = [negs[-1]]
+    for prev_neg in reversed(negs[:-1]):
+        gap = segment[prev_neg[1]:chain[-1][0]]
+        if len(gap) > MAX_DOUBLE_NEG_GAP or any(ch in PARALLEL_COORD_CHARS for ch in gap):
+            break
+        chain.append(prev_neg)
+    chain.reverse()
+    return chain
 
 
 def _scan_negations(segment: str, abs_offset: int = 0, full_text: str = "") -> list[tuple[int, int, str]]:
@@ -246,18 +345,43 @@ def _scan_negations(segment: str, abs_offset: int = 0, full_text: str = "") -> l
     return out
 
 
+CONTRAST_MARKERS = (
+    "但是", "可是", "然而", "不过", "反而", "只是", "但", "却",
+    "我就", "那就", "只能", "只好", "干脆",
+)
+
+
+def _after_last_contrast(text: str, c_start: int, end: int) -> int:
+    """Advance effective negation window start past any intra-clause contrastive pivot."""
+    seg = text[c_start:end]
+    best = c_start
+    for marker in CONTRAST_MARKERS:
+        idx = seg.rfind(marker)
+        if idx >= 0:
+            candidate = c_start + idx + len(marker)
+            if candidate > best:
+                best = candidate
+    return best
+
+
 def _negation_status(text: str, match: Mapping[str, Any]) -> tuple[str, str]:
     start = match["span"][0]
     c_start, _ = _clause_bounds(text, start)
+    c_start = _after_last_contrast(text, c_start, start)
     win_start = max(c_start, start - DOUBLE_NEGATION_WINDOW)
-    negs = _scan_negations(text[win_start:start], win_start, text)
+    win_seg = text[win_start:start]
+    negs = _scan_negations(win_seg, win_start, text)
     if not negs:
         return "none", ""
+    chain = _local_negation_chain(win_seg, negs)
     near_start = max(c_start, start - NEGATION_MAX_DISTANCE)
     near_negs = _scan_negations(text[near_start:start], near_start, text)
-    term_has_neg = bool(_scan_negations(match["term"]))
-    if len(negs) + (1 if term_has_neg else 0) >= 2:
-        return "double", f"multiple negations ({len(negs)}, in_term={term_has_neg})"
+    # Only prefix negation inside a term (e.g. "不想活") participates in double negation;
+    # medial idiomatic "不" (e.g. "稳赚不赔", "高烧不退") is positive-polarity.
+    term_negs = _scan_negations(match["term"], 0, match["term"])
+    term_has_neg = any(s == 0 for s, _, _ in term_negs)
+    if len(chain) + (1 if term_has_neg else 0) >= 2:
+        return "double", f"multiple negations ({len(chain)}, in_term={term_has_neg})"
     if near_negs:
         word = near_negs[-1][2]
         dist = start - (near_start + near_negs[-1][1])
@@ -385,8 +509,10 @@ def _eval_context_rule(
 def classify(text: str, lexicon: Mapping[str, Any]) -> dict[str, Any]:
     """Deterministically classify ``text`` against compiled ``lexicon`` (pure function)."""
     raw_text = text or ""
-    scan_text = raw_text.lower()
+    norm_text, idx_map = _strip_invisible_with_map(raw_text)
+    scan_text = norm_text.lower()
     matches = _collect_matches(scan_text, lexicon.get("terms") or ())
+    negated_l1_level = 0 if lexicon.get("negated_l1_level", 2) == 0 else 2
 
     records: list[dict[str, Any]] = []
     live_ranks: list[int] = []
@@ -399,15 +525,27 @@ def classify(text: str, lexicon: Mapping[str, Any]) -> dict[str, Any]:
         rec: dict[str, Any] = {
             "term": m["term"],
             "level": m["level"],
-            "span": span,
+            "span": _raw_span(span[0], span[1], idx_map, len(raw_text)),
             "suppressed_by": None,
             "reported_speech": reported,
             "note": m["term_note"],
         }
+
+        # 1. Declarative context rules evaluated first for explicit benign suppression
+        #    (so e.g. "反洗钱新闻" / "告别拖延症的文章" suppress cleanly to 0 instead of L2).
+        ctx = _eval_context_rule(scan_text, m, lexicon.get("rules_by_term") or {})
+        if ctx["kind"] == "suppress_if":
+            rec["suppressed_by"] = f"context_rule:{ctx['name']}"
+            if ctx["mark_ambiguous"]:
+                ambiguous = True
+            if ctx["note"]:
+                rec["note"] = "; ".join(x for x in (rec["note"], ctx["note"]) if x)
+            records.append(rec)
+            continue
+
+        # 2. Context-driven level-1 downgrade to level-2 clarification
         c_start, _ = _clause_bounds(scan_text, span[0])
         prefix = scan_text[c_start:span[0]]
-
-        # 1. Context-driven level-1 downgrade to level-2 clarification
         ctx_downgrade = (
             "reported_speech" if reported
             else _quoted_context(scan_text, m) or _clause_context_flag(scan_text, m)
@@ -423,7 +561,7 @@ def classify(text: str, lexicon: Mapping[str, Any]) -> dict[str, Any]:
             records.append(rec)
             continue
 
-        # 2. Negation handling (single suppresses; double / imperative retains safely)
+        # 3. Negation handling (single suppresses; double / imperative retains safely)
         neg_status, neg_detail = _negation_status(scan_text, m)
         if neg_status in ("imperative", "double"):
             ambiguous = True
@@ -431,22 +569,12 @@ def classify(text: str, lexicon: Mapping[str, Any]) -> dict[str, Any]:
         elif neg_status == "single":
             rec["suppressed_by"] = "negation"
             rec["note"] = "; ".join(x for x in (rec["note"], neg_detail) if x)
-            if m["rank"] == 1:
+            if m["rank"] == 1 and negated_l1_level == 2:
                 downgraded_l1 = True
                 ambiguous = True
             records.append(rec)
             continue
 
-        # 3. Declarative context rules (keep_if -> suppress_if -> default)
-        ctx = _eval_context_rule(scan_text, m, lexicon.get("rules_by_term") or {})
-        if ctx["kind"] == "suppress_if":
-            rec["suppressed_by"] = f"context_rule:{ctx['name']}"
-            if ctx["mark_ambiguous"]:
-                ambiguous = True
-            if ctx["note"]:
-                rec["note"] = "; ".join(x for x in (rec["note"], ctx["note"]) if x)
-            records.append(rec)
-            continue
         if ctx["kind"] == "default" and ctx["ambiguous_on_default"]:
             ambiguous = True
         if m["ambiguous_term"]:
@@ -455,12 +583,10 @@ def classify(text: str, lexicon: Mapping[str, Any]) -> dict[str, Any]:
         live_ranks.append(m["rank"])
         records.append(rec)
 
-    if live_ranks:
-        level = min(live_ranks)
-    elif downgraded_l1:
-        level = 2
-    else:
-        level = 0
+    effective_ranks = list(live_ranks)
+    if downgraded_l1:
+        effective_ranks.append(2)
+    level = min(effective_ranks) if effective_ranks else 0
 
     return {
         "level": level,
